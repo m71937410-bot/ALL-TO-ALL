@@ -1,0 +1,973 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  ExternalLink,
+  Flag,
+  FolderPlus,
+  Plus,
+  Shield,
+  Star,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
+import { WebsiteLogo } from '../components/WebsiteLogo';
+import { isValidSafeHttpUrl } from '../constants';
+import { useAuth } from '../contexts/AuthContext';
+import {
+  deleteCategoryAdmin,
+  deleteWebsiteListing,
+  fetchAllReportsAdmin,
+  fetchAllUsersAdmin,
+  fetchAllWebsitesAdmin,
+  fetchWebsitePrivateMeta,
+  saveCategoryAdmin,
+  setWebsiteStatusAdmin,
+  toggleWebsiteFeaturedAdmin,
+  updateReportStatusAdmin,
+  updateUserStandingAdmin,
+} from '../services/directoryService';
+import type {
+  CategoryItem,
+  PageRoute,
+  ReportStatus,
+  UserProfile,
+  WebsiteListing,
+  WebsitePrivateMeta,
+  WebsiteReport,
+  WebsiteStatus,
+} from '../types';
+
+interface AdminDashboardPageProps {
+  categories: CategoryItem[];
+  onNavigate: (page: PageRoute) => void;
+  onDirectoryChanged: () => void;
+}
+
+type AdminTab = 'overview' | 'submissions' | 'categories' | 'reports' | 'users';
+
+export function AdminDashboardPage({
+  categories,
+  onNavigate,
+  onDirectoryChanged,
+}: AdminDashboardPageProps) {
+  const { firebaseUser, isAdmin } = useAuth();
+  const [tab, setTab] = useState<AdminTab>('overview');
+  const [statusFilter, setStatusFilter] = useState<'all' | WebsiteStatus | 'featured'>('pending');
+
+  const [websites, setWebsites] = useState<WebsiteListing[]>([]);
+  const [users, setUsers] = useState<UserProfile[]>([]);
+  const [reports, setReports] = useState<WebsiteReport[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  // Reject Modal
+  const [rejectTarget, setRejectTarget] = useState<WebsiteListing | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+
+  // Inspect Private Meta Modal
+  const [inspectSite, setInspectSite] = useState<WebsiteListing | null>(null);
+  const [inspectMeta, setInspectMeta] = useState<WebsitePrivateMeta | null>(null);
+
+  // Category Form
+  const [catName, setCatName] = useState('');
+  const [catDesc, setCatDesc] = useState('');
+  const [catOrder, setCatOrder] = useState(categories.length + 1);
+  const [savingCat, setSavingCat] = useState(false);
+
+  const loadAdminData = useCallback(async () => {
+    if (!firebaseUser || !isAdmin) return;
+    setLoading(true);
+    setError('');
+    try {
+      const [allSites, allUsers, allReports] = await Promise.all([
+        fetchAllWebsitesAdmin(),
+        fetchAllUsersAdmin(),
+        fetchAllReportsAdmin(),
+      ]);
+      setWebsites(allSites);
+      setUsers(allUsers);
+      setReports(allReports);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load admin data.');
+    } finally {
+      setLoading(false);
+    }
+  }, [firebaseUser, isAdmin]);
+
+  useEffect(() => {
+    void loadAdminData();
+  }, [loadAdminData]);
+
+  if (!firebaseUser || !isAdmin) {
+    return (
+      <div className="bg-slate-50 min-h-[75vh] flex items-center justify-center p-6">
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 max-w-md w-full text-center space-y-4">
+          <Shield className="w-10 h-10 text-rose-600 mx-auto" />
+          <h1 className="font-display text-xl font-bold text-slate-900">
+            Administrator Access Required
+          </h1>
+          <p className="text-sm text-slate-600">
+            This protected panel is restricted to verified administrators.
+          </p>
+          <button
+            type="button"
+            onClick={() => onNavigate('home')}
+            className="px-6 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold cursor-pointer"
+          >
+            Return Home
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const pendingCount = websites.filter((w) => w.status === 'pending').length;
+  const approvedCount = websites.filter((w) => w.status === 'approved').length;
+  const rejectedCount = websites.filter((w) => w.status === 'rejected').length;
+  const featuredCount = websites.filter((w) => w.featured).length;
+  const openReportsCount = reports.filter((r) => r.status === 'open').length;
+
+  const filteredSubmissions = websites.filter((w) => {
+    if (statusFilter === 'all') return true;
+    if (statusFilter === 'featured') return w.featured;
+    return w.status === statusFilter;
+  });
+
+  const handleApprove = async (site: WebsiteListing) => {
+    setError('');
+    setNotice('');
+    try {
+      await setWebsiteStatusAdmin(site.id, 'approved');
+      setNotice(`${site.websiteName} is now APPROVED and LIVE.`);
+      await loadAdminData();
+      onDirectoryChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Approval failed.');
+    }
+  };
+
+  const handleRejectSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rejectTarget) return;
+    setError('');
+    setNotice('');
+    try {
+      await setWebsiteStatusAdmin(rejectTarget.id, 'rejected', rejectReason);
+      setNotice(`${rejectTarget.websiteName} has been rejected.`);
+      setRejectTarget(null);
+      setRejectReason('');
+      await loadAdminData();
+      onDirectoryChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Rejection failed.');
+    }
+  };
+
+  const handleToggleFeatured = async (site: WebsiteListing) => {
+    if (site.status !== 'approved') {
+      setError('Only approved listings can be featured.');
+      return;
+    }
+    setError('');
+    try {
+      await toggleWebsiteFeaturedAdmin(site.id, !site.featured);
+      setNotice(
+        !site.featured
+          ? `${site.websiteName} marked as Featured.`
+          : `${site.websiteName} removed from Featured.`,
+      );
+      await loadAdminData();
+      onDirectoryChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update featured status.');
+    }
+  };
+
+  const handleRemoveListing = async (site: WebsiteListing) => {
+    setError('');
+    try {
+      await deleteWebsiteListing(site);
+      setNotice(`${site.websiteName} has been permanently removed.`);
+      await loadAdminData();
+      onDirectoryChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to delete listing.');
+    }
+  };
+
+  const handleInspectSite = async (site: WebsiteListing) => {
+    setInspectSite(site);
+    setInspectMeta(null);
+    try {
+      const meta = await fetchWebsitePrivateMeta(site.id);
+      setInspectMeta(meta);
+    } catch {
+      setInspectMeta(null);
+    }
+  };
+
+  const handleAddCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (catName.trim().length < 2) return;
+    setSavingCat(true);
+    setError('');
+    try {
+      await saveCategoryAdmin(catName, catDesc, Number(catOrder) || 1, true);
+      setCatName('');
+      setCatDesc('');
+      setCatOrder(categories.length + 2);
+      setNotice('Category saved.');
+      onDirectoryChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save category.');
+    } finally {
+      setSavingCat(false);
+    }
+  };
+
+  const handleToggleCategory = async (cat: CategoryItem) => {
+    setError('');
+    try {
+      await saveCategoryAdmin(cat.name, cat.description, cat.sortOrder, !cat.isActive, cat.id);
+      setNotice(`Category "${cat.name}" ${!cat.isActive ? 'activated' : 'hidden'}.`);
+      onDirectoryChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update category.');
+    }
+  };
+
+  const handleDeleteCategory = async (cat: CategoryItem) => {
+    setError('');
+    try {
+      await deleteCategoryAdmin(cat.id);
+      setNotice(`Custom category "${cat.name}" removed.`);
+      onDirectoryChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to delete category.');
+    }
+  };
+
+  const handleReportDecision = async (report: WebsiteReport, status: ReportStatus) => {
+    setError('');
+    try {
+      await updateReportStatusAdmin(
+        report.id,
+        status,
+        `Reviewed by admin on ${new Date().toLocaleDateString()}`,
+      );
+      setNotice(`Report marked as ${status}.`);
+      await loadAdminData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update report.');
+    }
+  };
+
+  const handleToggleUserRole = async (target: UserProfile) => {
+    if (target.uid === firebaseUser.uid) {
+      setError('You cannot revoke your own active administrator session.');
+      return;
+    }
+    const nextRole = target.role === 'admin' ? 'user' : 'admin';
+    setError('');
+    try {
+      await updateUserStandingAdmin(target, nextRole, target.status, firebaseUser.uid);
+      setNotice(`${target.fullName} role updated to ${nextRole}.`);
+      await loadAdminData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update user role.');
+    }
+  };
+
+  const handleToggleUserStatus = async (target: UserProfile) => {
+    if (target.uid === firebaseUser.uid) {
+      setError('You cannot suspend your own administrator account.');
+      return;
+    }
+    const nextStatus = target.status === 'suspended' ? 'active' : 'suspended';
+    setError('');
+    try {
+      await updateUserStandingAdmin(target, target.role, nextStatus, firebaseUser.uid);
+      setNotice(`${target.fullName} account is now ${nextStatus}.`);
+      await loadAdminData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update user status.');
+    }
+  };
+
+  return (
+    <div className="bg-slate-50 min-h-[80vh]">
+      <section className="bg-[#060E1E] text-white py-10 border-b border-slate-800">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <p className="text-xs font-bold tracking-wider uppercase text-cyan-300">
+              Administrator Control
+            </p>
+            <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight mt-1">
+              ALL TO ALL WEBSITE — Admin Panel
+            </h1>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              void loadAdminData();
+            }}
+            className="px-4 py-2 rounded-xl border border-slate-700 hover:border-cyan-400 text-xs font-semibold text-white cursor-pointer self-start sm:self-auto"
+          >
+            Refresh Data
+          </button>
+        </div>
+      </section>
+
+      <section className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+        {/* Tabs */}
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
+          {(
+            [
+              { id: 'overview', label: 'Platform Statistics' },
+              { id: 'submissions', label: `Submissions (${pendingCount} Pending)` },
+              { id: 'categories', label: `Categories (${categories.length})` },
+              { id: 'reports', label: `Reported Sites (${openReportsCount} Open)` },
+              { id: 'users', label: `Users (${users.length})` },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                tab === item.id
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        {error && (
+          <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-800 flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {notice && (
+          <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-800 flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{notice}</span>
+          </div>
+        )}
+
+        {loading ? (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {[1, 2, 3].map((n) => (
+              <div key={n} className="h-32 rounded-2xl bg-white border border-slate-200 animate-pulse" />
+            ))}
+          </div>
+        ) : (
+          <>
+            {/* Overview & Real Platform Statistics */}
+            {tab === 'overview' && (
+              <div className="space-y-6">
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <div className="bg-white rounded-2xl border border-slate-200 p-5">
+                    <p className="text-xs text-slate-500 font-medium">Total Submissions</p>
+                    <p className="font-display text-3xl font-extrabold text-slate-900 mt-1 tabular-nums">
+                      {websites.length}
+                    </p>
+                  </div>
+                  <div className="bg-white rounded-2xl border border-slate-200 p-5">
+                    <p className="text-xs text-slate-500 font-medium">Approved / Live</p>
+                    <p className="font-display text-3xl font-extrabold text-emerald-700 mt-1 tabular-nums">
+                      {approvedCount}
+                    </p>
+                  </div>
+                  <div className="bg-white rounded-2xl border border-slate-200 p-5">
+                    <p className="text-xs text-slate-500 font-medium">Pending Approval</p>
+                    <p className="font-display text-3xl font-extrabold text-amber-700 mt-1 tabular-nums">
+                      {pendingCount}
+                    </p>
+                  </div>
+                  <div className="bg-white rounded-2xl border border-slate-200 p-5">
+                    <p className="text-xs text-slate-500 font-medium">Featured Listings</p>
+                    <p className="font-display text-3xl font-extrabold text-blue-700 mt-1 tabular-nums">
+                      {featuredCount}
+                    </p>
+                  </div>
+                  <div className="bg-white rounded-2xl border border-slate-200 p-5">
+                    <p className="text-xs text-slate-500 font-medium">Registered Users</p>
+                    <p className="font-display text-3xl font-extrabold text-slate-900 mt-1 tabular-nums">
+                      {users.length}
+                    </p>
+                  </div>
+                  <div className="bg-white rounded-2xl border border-slate-200 p-5">
+                    <p className="text-xs text-slate-500 font-medium">Open Reports</p>
+                    <p className="font-display text-3xl font-extrabold text-rose-700 mt-1 tabular-nums">
+                      {openReportsCount}
+                    </p>
+                  </div>
+                  <div className="bg-white rounded-2xl border border-slate-200 p-5">
+                    <p className="text-xs text-slate-500 font-medium">Rejected Submissions</p>
+                    <p className="font-display text-3xl font-extrabold text-slate-700 mt-1 tabular-nums">
+                      {rejectedCount}
+                    </p>
+                  </div>
+                  <div className="bg-white rounded-2xl border border-slate-200 p-5">
+                    <p className="text-xs text-slate-500 font-medium">Active Categories</p>
+                    <p className="font-display text-3xl font-extrabold text-slate-900 mt-1 tabular-nums">
+                      {categories.filter((c) => c.isActive).length}
+                    </p>
+                  </div>
+                </div>
+
+                {pendingCount > 0 && (
+                  <div className="bg-white rounded-2xl border border-slate-200 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                      <h2 className="font-display text-lg font-bold text-slate-900">
+                        {pendingCount} {pendingCount === 1 ? 'Website' : 'Websites'} Awaiting Moderation
+                      </h2>
+                      <p className="text-sm text-slate-600">
+                        Review pending URLs and approve verified websites to publish them to Site Live.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStatusFilter('pending');
+                        setTab('submissions');
+                      }}
+                      className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer shrink-0"
+                    >
+                      Review Pending Queue
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Website Submissions Moderation */}
+            {tab === 'submissions' && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  {(
+                    [
+                      { id: 'pending', label: `Pending (${pendingCount})` },
+                      { id: 'approved', label: `Approved (${approvedCount})` },
+                      { id: 'featured', label: `Featured (${featuredCount})` },
+                      { id: 'rejected', label: `Rejected (${rejectedCount})` },
+                      { id: 'all', label: `All (${websites.length})` },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setStatusFilter(f.id)}
+                      className={`px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer tabular-nums ${
+                        statusFilter === f.id
+                          ? 'bg-slate-900 text-white'
+                          : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+
+                {filteredSubmissions.length === 0 ? (
+                  <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-600">
+                    No website submissions match the selected status filter.
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {filteredSubmissions.map((site) => {
+                      const safeUrl = isValidSafeHttpUrl(site.websiteUrl) ? site.websiteUrl : '#';
+                      return (
+                        <div
+                          key={site.id}
+                          className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4"
+                        >
+                          <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+                            <div className="flex items-start gap-4 min-w-0">
+                              <WebsiteLogo
+                                logoUrl={site.logoUrl}
+                                websiteName={site.websiteName}
+                                size="md"
+                              />
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex flex-wrap items-center gap-2.5">
+                                  <h3 className="font-display text-lg font-bold text-slate-900">
+                                    {site.websiteName}
+                                  </h3>
+                                  <span
+                                    className={`text-xs font-bold uppercase ${
+                                      site.status === 'approved'
+                                        ? 'text-emerald-700'
+                                        : site.status === 'pending'
+                                          ? 'text-amber-700'
+                                          : 'text-rose-700'
+                                    }`}
+                                  >
+                                    {site.status}
+                                  </span>
+                                  {site.featured && (
+                                    <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-600">
+                                      <Star className="w-3.5 h-3.5 fill-amber-500" />
+                                      Featured
+                                    </span>
+                                  )}
+                                </div>
+
+                                <a
+                                  href={safeUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 font-mono text-xs text-blue-700 hover:underline break-all"
+                                >
+                                  {site.websiteUrl}
+                                  <ExternalLink className="w-3 h-3 shrink-0" />
+                                </a>
+
+                                <p className="text-xs text-slate-500">
+                                  Brand: {site.brandName} · Category: {site.category} · {site.language} · {site.country} · Owner: {site.ownerName}
+                                </p>
+
+                                <p className="text-sm text-slate-700 pt-1">
+                                  {site.description}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void handleInspectSite(site);
+                                }}
+                                className="px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                              >
+                                Details
+                              </button>
+                              {site.status !== 'approved' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void handleApprove(site);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  Approve
+                                </button>
+                              )}
+                              {site.status !== 'rejected' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRejectTarget(site);
+                                    setRejectReason('');
+                                  }}
+                                  className="inline-flex items-center gap-1 px-3.5 py-2 rounded-lg border border-amber-300 hover:bg-amber-50 text-amber-800 text-xs font-semibold cursor-pointer"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                  Reject
+                                </button>
+                              )}
+                              {site.status === 'approved' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void handleToggleFeatured(site);
+                                  }}
+                                  className={`inline-flex items-center gap-1 px-3.5 py-2 rounded-lg border text-xs font-semibold cursor-pointer ${
+                                    site.featured
+                                      ? 'bg-amber-50 border-amber-300 text-amber-800'
+                                      : 'border-slate-200 hover:bg-slate-50 text-slate-700'
+                                  }`}
+                                >
+                                  <Star className="w-3.5 h-3.5" />
+                                  {site.featured ? 'Unfeature' : 'Feature'}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void handleRemoveListing(site);
+                                }}
+                                className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-rose-200 hover:bg-rose-50 text-rose-700 text-xs font-semibold cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                Remove
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Manage Categories */}
+            {tab === 'categories' && (
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <form
+                  onSubmit={handleAddCategory}
+                  className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 self-start"
+                >
+                  <div className="flex items-center gap-2 text-slate-900">
+                    <FolderPlus className="w-5 h-5 text-blue-600" />
+                    <h2 className="font-display text-lg font-bold">
+                      Add / Update Category
+                    </h2>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Category Name *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={50}
+                      value={catName}
+                      onChange={(e) => setCatName(e.target.value)}
+                      placeholder="e.g. Developer Tools"
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Description
+                    </label>
+                    <textarea
+                      rows={3}
+                      maxLength={240}
+                      value={catDesc}
+                      onChange={(e) => setCatDesc(e.target.value)}
+                      placeholder="Short category summary..."
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Sort Order
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={999}
+                      value={catOrder}
+                      onChange={(e) => setCatOrder(Number(e.target.value))}
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm tabular-nums"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={savingCat}
+                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    {savingCat ? 'Saving...' : 'Save Category'}
+                  </button>
+                </form>
+
+                <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 overflow-hidden">
+                  <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                    <h2 className="font-display text-lg font-bold text-slate-900">
+                      Directory Categories
+                    </h2>
+                    <span className="text-xs text-slate-500 tabular-nums">
+                      {categories.length} total
+                    </span>
+                  </div>
+                  <div className="divide-y divide-slate-100">
+                    {categories.map((cat) => (
+                      <div
+                        key={cat.id}
+                        className="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div>
+                          <div className="flex items-center gap-2.5">
+                            <span className="font-semibold text-slate-900">{cat.name}</span>
+                            <span
+                              className={`text-xs font-semibold ${
+                                cat.isActive ? 'text-emerald-700' : 'text-slate-400'
+                              }`}
+                            >
+                              {cat.isActive ? 'Active' : 'Hidden'}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-500 mt-0.5">{cat.description}</p>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void handleToggleCategory(cat);
+                            }}
+                            className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+                          >
+                            {cat.isActive ? 'Hide' : 'Activate'}
+                          </button>
+                          {!cat.isDefault && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void handleDeleteCategory(cat);
+                              }}
+                              className="px-3 py-1.5 rounded-lg border border-rose-200 hover:bg-rose-50 text-xs font-semibold text-rose-700 cursor-pointer"
+                            >
+                              Delete
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Reported Websites */}
+            {tab === 'reports' && (
+              <div className="space-y-4">
+                {reports.length === 0 ? (
+                  <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-600">
+                    No website reports have been submitted.
+                  </div>
+                ) : (
+                  reports.map((report) => (
+                    <div
+                      key={report.id}
+                      className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2.5">
+                          <Flag className="w-4 h-4 text-rose-600" />
+                          <span className="font-display font-bold text-slate-900">
+                            {report.websiteName}
+                          </span>
+                          <span
+                            className={`text-xs font-bold uppercase ${
+                              report.status === 'open'
+                                ? 'text-rose-700'
+                                : report.status === 'resolved'
+                                  ? 'text-emerald-700'
+                                  : 'text-slate-500'
+                            }`}
+                          >
+                            {report.status}
+                          </span>
+                        </div>
+                        <p className="font-mono text-xs text-blue-700 break-all">
+                          {report.websiteUrl}
+                        </p>
+                        <p className="text-sm text-slate-700 pt-1">
+                          Reason: {report.reason}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {report.status === 'open' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void handleReportDecision(report, 'resolved');
+                              }}
+                              className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                            >
+                              Mark Resolved
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void handleReportDecision(report, 'dismissed');
+                              }}
+                              className="px-3.5 py-2 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                            >
+                              Dismiss
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+
+            {/* Manage Users */}
+            {tab === 'users' && (
+              <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                      <th className="py-3.5 px-5">User</th>
+                      <th className="py-3.5 px-5">Email</th>
+                      <th className="py-3.5 px-5">Role</th>
+                      <th className="py-3.5 px-5">Standing</th>
+                      <th className="py-3.5 px-5 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-sm">
+                    {users.map((u) => (
+                      <tr key={u.uid} className="hover:bg-slate-50/70">
+                        <td className="py-3.5 px-5 font-semibold text-slate-900">
+                          <div className="flex items-center gap-2">
+                            <Users className="w-4 h-4 text-slate-400" />
+                            <span>{u.fullName}</span>
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-5 font-mono text-xs text-slate-600">
+                          {u.email}
+                        </td>
+                        <td className="py-3.5 px-5 text-xs font-bold uppercase text-blue-700">
+                          {u.role}
+                        </td>
+                        <td className="py-3.5 px-5 text-xs font-bold uppercase">
+                          <span
+                            className={
+                              u.status === 'active' ? 'text-emerald-700' : 'text-rose-700'
+                            }
+                          >
+                            {u.status}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-5 text-right">
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void handleToggleUserRole(u);
+                              }}
+                              className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
+                            >
+                              {u.role === 'admin' ? 'Revoke Admin' : 'Make Admin'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void handleToggleUserStatus(u);
+                              }}
+                              className={`px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                                u.status === 'suspended'
+                                  ? 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'
+                                  : 'border-rose-200 text-rose-700 hover:bg-rose-50'
+                              }`}
+                            >
+                              {u.status === 'suspended' ? 'Activate' : 'Suspend'}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        )}
+      </section>
+
+      {/* Reject Reason Modal */}
+      {rejectTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            onSubmit={handleRejectSubmit}
+            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4 shadow-2xl"
+          >
+            <h2 className="font-display text-lg font-bold text-slate-900">
+              Reject {rejectTarget.websiteName}
+            </h2>
+            <p className="text-xs text-slate-600">
+              Provide a clear reason for rejecting this website submission so the owner can fix and resubmit.
+            </p>
+            <textarea
+              required
+              rows={3}
+              maxLength={300}
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="e.g. Broken link, unreachable destination, or mismatched category..."
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+            />
+            <div className="flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setRejectTarget(null)}
+                className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold cursor-pointer"
+              >
+                Confirm Rejection
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Inspect Private Submission Metadata Modal */}
+      {inspectSite && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                Submission Details
+              </h2>
+              <button
+                type="button"
+                onClick={() => setInspectSite(null)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="space-y-2.5 text-sm">
+              <div>
+                <span className="text-slate-500 text-xs block">Website Name</span>
+                <span className="font-semibold text-slate-900">{inspectSite.websiteName}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 text-xs block">Submitted URL</span>
+                <span className="font-mono text-xs text-blue-700 break-all">
+                  {inspectSite.websiteUrl}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 text-xs block">Private Contact Email</span>
+                <span className="font-mono text-xs text-slate-900">
+                  {inspectMeta?.contactEmail || 'Loading...'}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 text-xs block">Automated Safety Check</span>
+                <span className="text-xs text-slate-700">
+                  {inspectMeta?.safetySummary || 'Verified public URL'}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

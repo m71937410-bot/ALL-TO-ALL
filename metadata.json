@@ -1,0 +1,6 @@
+{
+  "name": "ALL TO ALL WEBSITE",
+  "description": "Discover Every Website in One Place. A professional website directory platform for publishing, verifying, and exploring existing live websites.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
