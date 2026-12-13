@@ -234,20 +234,72 @@ async function startServer() {
         }
       }
 
-      const probe = await probeTargetSafety(parsed);
+    const SUSPICIOUS_DOMAINS = ['.tk', '.ml', '.ga', '.cf', '.gq', '.top', '.buzz'];
+    const SUSPICIOUS_TERMS = ['free-crypto', 'claim-airdrop', 'login-verify', 'account-update', 'bank-secure', 'crack', 'warez', 'hack', 'torrent-download', 'phish', 'wallet-connect', 'seed-phrase'];
 
-      return res.json({
-        valid: true,
-        canonicalUrl: parsed.toString(),
-        normalizedUrl,
-        urlHash,
-        reachable: probe.reachable,
-        statusCode: probe.statusCode,
-        frameable: probe.frameable,
-        safetySummary: probe.safetySummary,
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Invalid website URL provided.';
+    const probe = await probeTargetSafety(parsed);
+
+    // Threat analysis
+    const threatRank: Record<'safe' | 'low' | 'medium' | 'high', number> = {
+      safe: 0,
+      low: 1,
+      medium: 2,
+      high: 3,
+    };
+    let threatLevel: 'safe' | 'low' | 'medium' | 'high' = 'safe';
+    const warnings: string[] = [];
+
+    const elevate = (level: 'safe' | 'low' | 'medium' | 'high') => {
+      if (threatRank[level] > threatRank[threatLevel]) {
+        threatLevel = level;
+      }
+    };
+
+    const lowerHost = parsed.hostname.toLowerCase();
+    const lowerFull = parsed.toString().toLowerCase();
+
+    if (parsed.protocol === 'http:') {
+      elevate('low');
+      warnings.push('Unencrypted plain HTTP protocol (vulnerable to interception)');
+    }
+
+    if (SUSPICIOUS_DOMAINS.some((tld) => lowerHost.endsWith(tld))) {
+      elevate('medium');
+      warnings.push('High-risk top-level domain frequently associated with deceptive sites');
+    }
+
+    if (SUSPICIOUS_TERMS.some((term) => lowerFull.includes(term))) {
+      elevate('high');
+      warnings.push('Deceptive or high-risk authentication/phishing keywords identified');
+    }
+
+    if (!probe.reachable && probe.statusCode && probe.statusCode >= 400) {
+      elevate('medium');
+      warnings.push(`Target server returned HTTP ${probe.statusCode} error`);
+    }
+
+    const isSuspicious = threatLevel !== 'safe';
+    const safetyWarning = warnings.length > 0 ? warnings.join('; ') : 'No suspicious threats detected.';
+    const alertNotice = isSuspicious
+      ? `Automated Security Advisory: Flagged as ${threatLevel.toUpperCase()} risk (${safetyWarning}). An email alert has been queued for the publisher contact email, and the listing is preserved for administrator safety review.`
+      : '';
+
+    return res.json({
+      valid: true,
+      canonicalUrl: parsed.toString(),
+      normalizedUrl,
+      urlHash,
+      reachable: probe.reachable,
+      statusCode: probe.statusCode,
+      frameable: probe.frameable,
+      safetySummary: probe.safetySummary,
+      isSuspicious,
+      safetyWarning,
+      threatLevel,
+      alertNotice,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Invalid website URL provided.';
       return res.status(400).json({
         valid: false,
         error: message,

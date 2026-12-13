@@ -52,8 +52,11 @@ export function BrowsePage({
         return false;
       }
       if (q) {
-        const hay = `${site.websiteName} ${site.brandName} ${site.websiteUrl} ${site.description} ${site.category}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+        const cleanQuery = q.replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/+$/, '');
+        const hay = `${site.websiteName} ${site.brandName} ${site.websiteUrl} ${site.normalizedUrl || ''} ${site.keywords || ''} ${site.description} ${site.category}`.toLowerCase();
+        const tokens = cleanQuery.split(/[\s,]+/).filter(Boolean);
+        const matchesAnyToken = tokens.some((t) => hay.includes(t));
+        if (!hay.includes(cleanQuery) && !matchesAnyToken) return false;
       }
       return true;
     });

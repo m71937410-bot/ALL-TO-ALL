@@ -51,8 +51,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let profileData: UserProfile | null = null;
     try {
       const userSnap = await getDoc(doc(db, 'users', user.uid));
+      const providerId = user.providerData?.[0]?.providerId || 'password';
       if (userSnap.exists()) {
-        profileData = userSnap.data() as UserProfile;
+        const data = userSnap.data() as UserProfile;
+        const currentCount = typeof data.loginCount === 'number' ? data.loginCount : 0;
+        try {
+          await updateDoc(doc(db, 'users', user.uid), {
+            lastLoginAt: serverTimestamp(),
+            loginCount: currentCount + 1,
+            authProvider: providerId,
+            updatedAt: serverTimestamp(),
+          });
+          profileData = {
+            ...data,
+            loginCount: currentCount + 1,
+            authProvider: providerId,
+          };
+        } catch {
+          profileData = data;
+        }
       } else {
         const fallbackName =
           user.displayName?.trim() ||
@@ -70,6 +87,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           status: 'active' as const,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
+          lastLoginAt: serverTimestamp(),
+          loginCount: 1,
+          authProvider: providerId,
         };
         await setDoc(doc(db, 'users', user.uid), newProfile);
         const createdSnap = await getDoc(doc(db, 'users', user.uid));

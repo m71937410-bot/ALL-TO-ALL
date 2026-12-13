@@ -40,12 +40,15 @@ export function SitePublishPage({
     brandName: '',
     category: activeCategories[0]?.name || 'Technology',
     description: '',
+    keywords: '',
     language: 'English',
     country: 'Global',
     contactEmail: firebaseUser?.email || '',
   });
 
   const [googleBusy, setGoogleBusy] = useState(false);
+  const [testingEmbed, setTestingEmbed] = useState(false);
+  const [embedTestResult, setEmbedTestResult] = useState<{ frameable: boolean; message: string; url: string } | null>(null);
 
   useEffect(() => {
     if (firebaseUser?.email && !form.contactEmail) {
@@ -62,6 +65,9 @@ export function SitePublishPage({
     websiteName: string;
     canonicalUrl: string;
     safetySummary: string;
+    isSuspicious: boolean;
+    safetyWarning: string;
+    alertNotice: string;
   } | null>(null);
 
   const updateField = <K extends keyof WebsiteFormValues>(
@@ -163,6 +169,9 @@ export function SitePublishPage({
         websiteName,
         canonicalUrl: validation.canonicalUrl,
         safetySummary: validation.safetySummary || 'Verified public URL',
+        isSuspicious: Boolean(validation.isSuspicious),
+        safetyWarning: validation.safetyWarning || '',
+        alertNotice: validation.alertNotice || '',
       });
       onSubmitted();
     } catch (err) {
@@ -170,6 +179,31 @@ export function SitePublishPage({
     } finally {
       setSubmitting(false);
       setStepLabel('');
+    }
+  };
+
+  const handleTestEmbed = async () => {
+    const raw = form.websiteUrl.trim();
+    if (!raw) {
+      setError('Please enter a Website Share URL first to test running it.');
+      return;
+    }
+    setError('');
+    setTestingEmbed(true);
+    setEmbedTestResult(null);
+    try {
+      const probe = await validateSiteOnServer(raw, form.logoUrl);
+      setEmbedTestResult({
+        frameable: Boolean(probe.frameable),
+        message: probe.frameable
+          ? 'Live Run Verified: This website loads and functions inside an embedded directory frame.'
+          : 'Host Notice: This website’s hosting security policy restricts embedded frames. When published, visitors will open it directly in a new browser tab.',
+        url: probe.canonicalUrl || raw,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'URL validation check failed.');
+    } finally {
+      setTestingEmbed(false);
     }
   };
 
@@ -288,6 +322,19 @@ export function SitePublishPage({
               </div>
             </div>
 
+            {submissionResult.isSuspicious && (
+              <div className="flex items-start gap-3 p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-950">
+                <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold">Automated Security Advisory Sent</p>
+                  <p className="mt-0.5">
+                    {submissionResult.alertNotice ||
+                      'This submission has been flagged by our safety scanner. A notification email has been queued. Note: The listing is NOT deleted, but preserved for manual review by administrators.'}
+                  </p>
+                </div>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
@@ -306,6 +353,7 @@ export function SitePublishPage({
                     logoUrl: '',
                     brandName: '',
                     category: activeCategories[0]?.name || 'Technology',
+                    keywords: '',
                     description: '',
                     language: 'English',
                     country: 'Global',
@@ -373,9 +421,19 @@ export function SitePublishPage({
             </div>
 
             <div>
-              <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-                Website Share URL *
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-sm font-semibold text-slate-800">
+                  Website Share URL *
+                </label>
+                <button
+                  type="button"
+                  onClick={handleTestEmbed}
+                  disabled={testingEmbed}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer disabled:opacity-50"
+                >
+                  {testingEmbed ? 'Testing URL...' : 'Test Website in Frame'}
+                </button>
+              </div>
               <input
                 type="url"
                 required
@@ -386,7 +444,59 @@ export function SitePublishPage({
                 className="w-full rounded-xl border border-slate-300 px-4 py-2.5 font-mono text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
               <p className="text-xs text-slate-500 mt-1.5">
-                Must start with https:// or http:// and be publicly reachable.
+                Must start with https:// or http:// and be publicly reachable. Click "Test Website in Frame" to check if it runs embedded.
+              </p>
+
+              {/* Interactive Embed Sandbox Test */}
+              {embedTestResult && (
+                <div className="mt-3 p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-slate-700">
+                      Embed Test Result:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setEmbedTestResult(null)}
+                      className="text-xs text-slate-500 hover:text-slate-800 cursor-pointer"
+                    >
+                      Close Test
+                    </button>
+                  </div>
+                  <p className="text-xs text-slate-600">{embedTestResult.message}</p>
+                  {embedTestResult.frameable ? (
+                    <div className="w-full h-64 rounded-lg border border-slate-300 overflow-hidden bg-white">
+                      <iframe
+                        src={embedTestResult.url}
+                        title="Website Embed Test"
+                        className="w-full h-full"
+                        sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+                      />
+                    </div>
+                  ) : (
+                    <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                      Your site blocks iframe embeds (normal for GitHub/Google/banking domains). In the directory, visitors will launch your original URL directly in a new tab.
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Keywords & Search Tags */}
+            <div>
+              <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                Keywords & Search Tags *
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={FIELD_LIMITS.keywordsMax}
+                value={form.keywords}
+                onChange={(e) => updateField('keywords', e.target.value)}
+                placeholder="e.g. portfolio, software, bangladesh, agency, react, e-commerce, blog"
+                className="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
+              <p className="text-xs text-slate-500 mt-1">
+                Enter comma-separated keywords. Visitors can instantly find your website by searching any of these keywords, the website name, brand, or URL.
               </p>
             </div>
 

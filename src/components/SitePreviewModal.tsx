@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   ExternalLink,
   Flag,
@@ -162,6 +163,42 @@ export function SitePreviewModal({
           <p className="text-sm text-slate-700 leading-relaxed">
             {website.description}
           </p>
+
+          {website.keywords && (
+            <div className="space-y-1.5 pt-1">
+              <span className="text-xs font-semibold text-slate-500">Keywords & Search Tags:</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(typeof website.keywords === 'string'
+                  ? website.keywords.split(',')
+                  : Array.isArray(website.keywords)
+                    ? website.keywords
+                    : []
+                )
+                  .map((k) => k.trim())
+                  .filter(Boolean)
+                  .map((tag) => (
+                    <span
+                      key={tag}
+                      className="inline-block px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 text-xs font-medium"
+                    >
+                      #{tag}
+                    </span>
+                  ))}
+              </div>
+            </div>
+          )}
+
+          {website.isSuspicious && (
+            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-semibold block">Security Advisory:</span>
+                <span>
+                  {website.safetyWarning || 'This website destination was flagged by automated checks. Proceed with standard caution.'}
+                </span>
+              </div>
+            </div>
+          )}
 
           {/* Embedded Preview Area */}
           {showEmbed && website.frameable ? (

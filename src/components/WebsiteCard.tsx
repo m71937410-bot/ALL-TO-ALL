@@ -49,6 +49,28 @@ export function WebsiteCard({
           {website.description}
         </p>
 
+        {website.keywords && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            {(typeof website.keywords === 'string'
+              ? website.keywords.split(',')
+              : Array.isArray(website.keywords)
+                ? website.keywords
+                : []
+            )
+              .map((k) => k.trim())
+              .filter(Boolean)
+              .slice(0, 3)
+              .map((tag) => (
+                <span
+                  key={tag}
+                  className="inline-block px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-[11px] font-medium"
+                >
+                  #{tag}
+                </span>
+              ))}
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
           <span className="font-semibold text-blue-700">{website.category}</span>
           <span aria-hidden="true">·</span>

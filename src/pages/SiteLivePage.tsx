@@ -38,8 +38,20 @@ export function SiteLivePage({
         return false;
       }
       if (q) {
-        const hay = `${site.websiteName} ${site.brandName} ${site.websiteUrl} ${site.category}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+        const cleanQuery = q.replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/+$/, '');
+        const keywordsStr = Array.isArray(site.keywords)
+          ? site.keywords.join(' ')
+          : (site.keywords || '');
+        const hay = `${site.websiteName} ${site.brandName} ${site.websiteUrl} ${site.normalizedUrl || ''} ${keywordsStr} ${site.description} ${site.category}`.toLowerCase();
+        
+        // Match exact phrase or individual words/tokens
+        const tokens = cleanQuery.split(/[\s,]+/).filter(Boolean);
+        const matchesAllTokens = tokens.length > 0 && tokens.every((t) => hay.includes(t));
+        const matchesAnyToken = tokens.some((t) => hay.includes(t));
+        
+        if (!hay.includes(cleanQuery) && !matchesAllTokens && !matchesAnyToken) {
+          return false;
+        }
       }
       return true;
     });
@@ -82,7 +94,7 @@ export function SiteLivePage({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter live websites by name, brand, or URL..."
+              placeholder="Search live websites by keywords, name, brand, or URL..."
               className="w-full rounded-xl border border-slate-200 pl-10 pr-4 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
@@ -115,6 +127,16 @@ export function SiteLivePage({
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {liveSites.map((site) => {
               const safeUrl = isValidSafeHttpUrl(site.websiteUrl) ? site.websiteUrl : '#';
+              const keywordTags = (
+                typeof site.keywords === 'string'
+                  ? site.keywords.split(',')
+                  : Array.isArray(site.keywords)
+                    ? site.keywords
+                    : []
+              )
+                .map((k) => k.trim())
+                .filter(Boolean);
+
               return (
                 <article
                   key={site.id}
@@ -146,6 +168,19 @@ export function SiteLivePage({
                     <p className="text-sm text-slate-600 leading-relaxed line-clamp-3">
                       {site.description}
                     </p>
+
+                    {keywordTags.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {keywordTags.slice(0, 4).map((tag) => (
+                          <span
+                            key={tag}
+                            className="inline-block px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-[11px] font-medium"
+                          >
+                            #{tag}
+                          </span>
+                        ))}
+                      </div>
+                    )}
 
                     <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                       <span className="font-semibold text-blue-700">{site.category}</span>

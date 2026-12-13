@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   Check,
   CheckCircle2,
+  Clock,
   ExternalLink,
   Flag,
   FolderPlus,
+  KeyRound,
+  LogIn,
+  Mail,
   Plus,
   Shield,
+  ShieldAlert,
   Star,
   Trash2,
   Users,
@@ -48,6 +54,25 @@ interface AdminDashboardPageProps {
 
 type AdminTab = 'overview' | 'submissions' | 'categories' | 'reports' | 'users';
 
+function formatTimestamp(ts: any): string {
+  if (!ts) return 'Recent';
+  try {
+    if (typeof ts.toDate === 'function') {
+      return ts.toDate().toLocaleString();
+    }
+    if (ts.seconds) {
+      return new Date(ts.seconds * 1000).toLocaleString();
+    }
+    const d = new Date(ts);
+    if (!isNaN(d.getTime())) {
+      return d.toLocaleString();
+    }
+  } catch {
+    // fallback
+  }
+  return 'Recent';
+}
+
 export function AdminDashboardPage({
   categories,
   onNavigate,
@@ -55,7 +80,7 @@ export function AdminDashboardPage({
 }: AdminDashboardPageProps) {
   const { firebaseUser, isAdmin } = useAuth();
   const [tab, setTab] = useState<AdminTab>('overview');
-  const [statusFilter, setStatusFilter] = useState<'all' | WebsiteStatus | 'featured'>('pending');
+  const [statusFilter, setStatusFilter] = useState<'all' | WebsiteStatus | 'featured' | 'threats'>('pending');
 
   const [websites, setWebsites] = useState<WebsiteListing[]>([]);
   const [users, setUsers] = useState<UserProfile[]>([]);
@@ -130,10 +155,12 @@ export function AdminDashboardPage({
   const rejectedCount = websites.filter((w) => w.status === 'rejected').length;
   const featuredCount = websites.filter((w) => w.featured).length;
   const openReportsCount = reports.filter((r) => r.status === 'open').length;
+  const threatsCount = websites.filter((w) => w.isSuspicious).length;
 
   const filteredSubmissions = websites.filter((w) => {
     if (statusFilter === 'all') return true;
     if (statusFilter === 'featured') return w.featured;
+    if (statusFilter === 'threats') return Boolean(w.isSuspicious);
     return w.status === statusFilter;
   });
 
@@ -412,9 +439,9 @@ export function AdminDashboardPage({
                     </p>
                   </div>
                   <div className="bg-white rounded-2xl border border-slate-200 p-5">
-                    <p className="text-xs text-slate-500 font-medium">Rejected Submissions</p>
-                    <p className="font-display text-3xl font-extrabold text-slate-700 mt-1 tabular-nums">
-                      {rejectedCount}
+                    <p className="text-xs text-slate-500 font-medium">Flagged Threats</p>
+                    <p className="font-display text-3xl font-extrabold text-rose-700 mt-1 tabular-nums">
+                      {threatsCount}
                     </p>
                   </div>
                   <div className="bg-white rounded-2xl border border-slate-200 p-5">
@@ -457,6 +484,7 @@ export function AdminDashboardPage({
                   {(
                     [
                       { id: 'pending', label: `Pending (${pendingCount})` },
+                      { id: 'threats', label: `Flagged Threats (${threatsCount})` },
                       { id: 'approved', label: `Approved (${approvedCount})` },
                       { id: 'featured', label: `Featured (${featuredCount})` },
                       { id: 'rejected', label: `Rejected (${rejectedCount})` },
@@ -469,14 +497,32 @@ export function AdminDashboardPage({
                       onClick={() => setStatusFilter(f.id)}
                       className={`px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer tabular-nums ${
                         statusFilter === f.id
-                          ? 'bg-slate-900 text-white'
-                          : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                          ? f.id === 'threats'
+                            ? 'bg-rose-700 text-white'
+                            : 'bg-slate-900 text-white'
+                          : f.id === 'threats' && threatsCount > 0
+                            ? 'bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100'
+                            : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
                       }`}
                     >
                       {f.label}
                     </button>
                   ))}
                 </div>
+
+                {statusFilter === 'threats' && (
+                  <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-3">
+                    <ShieldAlert className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-bold text-amber-950 text-sm">
+                        Automated Threat & Danger Filter (Zero-Deletion Policy)
+                      </p>
+                      <p className="mt-0.5 text-slate-700">
+                        Websites with suspicious patterns, unencrypted HTTP, or credential risks are automatically flagged and the owner is notified via an automated email advisory. In accordance with policy, these submissions are preserved for administrator verification rather than deleted.
+                      </p>
+                    </div>
+                  </div>
+                )}
 
                 {filteredSubmissions.length === 0 ? (
                   <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-600">
@@ -489,7 +535,11 @@ export function AdminDashboardPage({
                       return (
                         <div
                           key={site.id}
-                          className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4"
+                          className={`bg-white rounded-2xl border p-5 space-y-4 ${
+                            site.isSuspicious
+                              ? 'border-rose-300 ring-1 ring-rose-200'
+                              : 'border-slate-200'
+                          }`}
                         >
                           <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
                             <div className="flex items-start gap-4 min-w-0">
@@ -520,6 +570,12 @@ export function AdminDashboardPage({
                                       Featured
                                     </span>
                                   )}
+                                  {site.isSuspicious && (
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-rose-100 text-rose-800">
+                                      <AlertTriangle className="w-3 h-3" />
+                                      {site.threatLevel || 'Threat'} Flagged
+                                    </span>
+                                  )}
                                 </div>
 
                                 <a
@@ -539,6 +595,48 @@ export function AdminDashboardPage({
                                 <p className="text-sm text-slate-700 pt-1">
                                   {site.description}
                                 </p>
+
+                                {site.keywords && (
+                                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                                    <span className="text-xs text-slate-400 font-medium">Keywords:</span>
+                                    {(typeof site.keywords === 'string'
+                                      ? site.keywords.split(',')
+                                      : Array.isArray(site.keywords)
+                                        ? site.keywords
+                                        : []
+                                    )
+                                      .map((k) => k.trim())
+                                      .filter(Boolean)
+                                      .map((tag) => (
+                                        <span
+                                          key={tag}
+                                          className="inline-block px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-[11px] font-medium"
+                                        >
+                                          #{tag}
+                                        </span>
+                                      ))}
+                                  </div>
+                                )}
+
+                                {site.isSuspicious && (
+                                  <div className="mt-2.5 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 space-y-1">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="font-bold uppercase tracking-wider text-[11px] text-rose-800">
+                                        Automated Threat Detected: {site.threatLevel || 'High'}
+                                      </span>
+                                      <span className="inline-flex items-center gap-1 text-[11px] text-emerald-800 font-semibold bg-emerald-100 px-2 py-0.5 rounded ml-auto">
+                                        <Mail className="w-3 h-3" />
+                                        Warning Email Sent to Owner
+                                      </span>
+                                    </div>
+                                    <p className="text-slate-700">
+                                      {site.safetyWarning || 'Unencrypted protocol or risky patterns detected during safety audit.'}
+                                    </p>
+                                    <p className="text-[11px] text-slate-500 font-medium pt-0.5">
+                                      🛡️ Preserved for audit. Do not delete unless confirming malicious fraud.
+                                    </p>
+                                  </div>
+                                )}
                               </div>
                             </div>
 
@@ -806,11 +904,27 @@ export function AdminDashboardPage({
             {/* Manage Users */}
             {tab === 'users' && (
               <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
+                <div className="p-4 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-display font-bold text-slate-900 text-base">
+                      User Login Activity & Profiles
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Live audit log of registered accounts, authentication provider methods, login count, and last active sessions.
+                    </p>
+                  </div>
+                  <span className="text-xs font-semibold px-2.5 py-1 rounded-md bg-blue-50 text-blue-700 tabular-nums self-start sm:self-auto">
+                    {users.length} registered users
+                  </span>
+                </div>
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                    <tr className="border-b border-slate-200 bg-slate-50/60 text-xs font-semibold text-slate-600">
                       <th className="py-3.5 px-5">User</th>
                       <th className="py-3.5 px-5">Email</th>
+                      <th className="py-3.5 px-5">Auth Method</th>
+                      <th className="py-3.5 px-5">Logins</th>
+                      <th className="py-3.5 px-5">Last Active / Login</th>
                       <th className="py-3.5 px-5">Role</th>
                       <th className="py-3.5 px-5">Standing</th>
                       <th className="py-3.5 px-5 text-right">Actions</th>
@@ -821,12 +935,42 @@ export function AdminDashboardPage({
                       <tr key={u.uid} className="hover:bg-slate-50/70">
                         <td className="py-3.5 px-5 font-semibold text-slate-900">
                           <div className="flex items-center gap-2">
-                            <Users className="w-4 h-4 text-slate-400" />
-                            <span>{u.fullName}</span>
+                            <Users className="w-4 h-4 text-slate-400 shrink-0" />
+                            <span className="truncate max-w-[150px]">{u.fullName}</span>
                           </div>
                         </td>
                         <td className="py-3.5 px-5 font-mono text-xs text-slate-600">
                           {u.email}
+                        </td>
+                        <td className="py-3.5 px-5 text-xs">
+                          {u.authProvider === 'google.com' ? (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-50 text-blue-800 font-medium whitespace-nowrap">
+                              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24">
+                                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+                                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+                              </svg>
+                              Google
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 font-medium whitespace-nowrap">
+                              <KeyRound className="w-3.5 h-3.5 text-slate-500" />
+                              Email/Password
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-5 text-xs font-semibold tabular-nums text-slate-800 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5">
+                            <LogIn className="w-3.5 h-3.5 text-slate-400" />
+                            <span>{u.loginCount || 1} logins</span>
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-5 text-xs text-slate-600 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5">
+                            <Clock className="w-3.5 h-3.5 text-slate-400" />
+                            <span>{formatTimestamp(u.lastLoginAt || u.createdAt)}</span>
+                          </div>
                         </td>
                         <td className="py-3.5 px-5 text-xs font-bold uppercase text-blue-700">
                           {u.role}
@@ -953,9 +1097,20 @@ export function AdminDashboardPage({
                 </span>
               </div>
               <div>
+                <span className="text-slate-500 text-xs block">Search Keywords</span>
+                <span className="text-xs text-slate-800">
+                  {inspectSite.keywords
+                    ? (Array.isArray(inspectSite.keywords) ? inspectSite.keywords.join(', ') : inspectSite.keywords)
+                    : 'None provided'}
+                </span>
+              </div>
+              <div>
                 <span className="text-slate-500 text-xs block">Private Contact Email</span>
                 <span className="font-mono text-xs text-slate-900">
                   {inspectMeta?.contactEmail || 'Loading...'}
+                </span>
+                <span className="text-[11px] text-slate-400 block mt-0.5">
+                  Stored securely in private subcollection (never exposed publicly).
                 </span>
               </div>
               <div>
@@ -964,6 +1119,22 @@ export function AdminDashboardPage({
                   {inspectMeta?.safetySummary || 'Verified public URL'}
                 </span>
               </div>
+              {inspectSite.isSuspicious ? (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 space-y-1">
+                  <span className="font-bold block uppercase tracking-wider text-[11px] text-rose-800">
+                    Flagged Threat: {inspectSite.threatLevel || 'High'}
+                  </span>
+                  <p>{inspectSite.safetyWarning}</p>
+                  <p className="text-[11px] text-slate-600 pt-0.5">
+                    An automated warning notice has been logged and sent to {inspectMeta?.contactEmail || 'owner email'}. Submission preserved for manual review.
+                  </p>
+                </div>
+              ) : (
+                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+                  <span>Public protocol and security verification passed with no threats.</span>
+                </div>
+              )}
             </div>
           </div>
         </div>

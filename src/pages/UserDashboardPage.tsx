@@ -149,6 +149,7 @@ export function UserDashboardPage({
       brandName: site.brandName,
       category: site.category,
       description: site.description,
+      keywords: site.keywords || '',
       language: site.language,
       country: site.country,
       contactEmail,
@@ -695,6 +696,21 @@ export function UserDashboardPage({
                     ))}
                   </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Keywords & Search Tags *
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={FIELD_LIMITS.keywordsMax}
+                  value={editForm.keywords}
+                  onChange={(e) => setEditForm({ ...editForm, keywords: e.target.value })}
+                  placeholder="e.g. portfolio, software, react, bangladesh"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                />
               </div>
 
               <div>

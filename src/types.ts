@@ -24,6 +24,9 @@ export interface UserProfile {
   status: UserStatus;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
+  lastLoginAt?: Timestamp | null;
+  loginCount?: number;
+  authProvider?: string;
 }
 
 export interface CategoryItem {
@@ -54,6 +57,10 @@ export interface WebsiteListing {
   frameable: boolean;
   rejectionReason: string;
   clicks: number;
+  keywords: string;
+  isSuspicious: boolean;
+  safetyWarning: string;
+  threatLevel: 'safe' | 'low' | 'medium' | 'high';
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
 }
@@ -87,6 +94,10 @@ export interface SiteValidationResult {
   statusCode?: number | null;
   frameable?: boolean;
   safetySummary?: string;
+  isSuspicious?: boolean;
+  safetyWarning?: string;
+  threatLevel?: 'safe' | 'low' | 'medium' | 'high';
+  alertNotice?: string;
   error?: string;
 }
 
@@ -97,6 +108,7 @@ export interface WebsiteFormValues {
   brandName: string;
   category: string;
   description: string;
+  keywords: string;
   language: string;
   country: string;
   contactEmail: string;
@@ -114,6 +126,7 @@ export const FIELD_LIMITS = {
   categoryMax: 50,
   descriptionMin: 10,
   descriptionMax: 1000,
+  keywordsMax: 400,
   languageMax: 50,
   countryMax: 80,
   contactEmailMax: 200,

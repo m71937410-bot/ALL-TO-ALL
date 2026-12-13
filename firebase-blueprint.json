@@ -44,6 +44,20 @@
           "type": "string",
           "format": "date-time",
           "description": "Server update timestamp."
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp of most recent user login."
+        },
+        "loginCount": {
+          "type": "number",
+          "description": "Total authenticated sessions recorded for this user."
+        },
+        "authProvider": {
+          "type": "string",
+          "maxLength": 50,
+          "description": "Primary login provider (google.com, password, etc)."
         }
       },
       "required": ["uid", "fullName", "email", "role", "status", "createdAt", "updatedAt"]
@@ -206,6 +220,27 @@
         "clicks": {
           "type": "number"
         },
+        "keywords": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 400,
+          "description": "Keywords, tags, and search terms for directory discovery."
+        },
+        "isSuspicious": {
+          "type": "boolean",
+          "description": "Automated security flag identifying suspicious or dangerous URLs."
+        },
+        "safetyWarning": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 400,
+          "description": "Safety evaluation warning details and alert notice sent to user."
+        },
+        "threatLevel": {
+          "type": "string",
+          "enum": ["safe", "low", "medium", "high"],
+          "description": "Automated safety threat score."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -234,6 +269,10 @@
         "frameable",
         "rejectionReason",
         "clicks",
+        "keywords",
+        "isSuspicious",
+        "safetyWarning",
+        "threatLevel",
         "createdAt",
         "updatedAt"
       ]

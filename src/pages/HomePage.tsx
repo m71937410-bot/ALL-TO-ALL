@@ -85,8 +85,8 @@ export function HomePage({
                   type="text"
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="Search your favorite website..."
-                  aria-label="Search websites by name, brand, or URL"
+                  placeholder="Search your favorite website by keywords, name, or URL..."
+                  aria-label="Search websites by keywords, name, brand, or URL"
                   className="w-full bg-transparent pl-12 pr-4 py-3.5 text-base text-white placeholder:text-slate-400 focus:outline-none"
                 />
               </div>
